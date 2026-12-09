@@ -107,7 +107,7 @@ def extend(
             _wrapped.__annotations__.pop(name, None)
 
         signature = inspect.signature(func)
-        _wrapped.__signature__ = signature.replace(  # ty: ignore[unresolved-attribute]
+        _wrapped.__signature__ = signature.replace(  # ty: ignore[missing-attribute]
             parameters=[
                 inspect.Parameter(
                     n,

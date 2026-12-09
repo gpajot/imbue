@@ -22,7 +22,7 @@ def get_providers(dependency: Dependency) -> Iterator[Provider]:
         yield InstanceProvider(dependency)
     elif inspect.iscoroutinefunction(dependency) or inspect.isfunction(dependency):
         # Determine if it's a method of function.
-        func_names = dependency.__qualname__.split(".")  # ty: ignore[unresolved-attribute]
+        func_names = dependency.__qualname__.split(".")  # ty: ignore[missing-attribute]
         if len(func_names) == 2:
             cls = getattr(
                 inspect.getmodule(dependency),

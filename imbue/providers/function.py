@@ -48,6 +48,6 @@ class MethodProvider(Provider[Callable, Callable]):
     def get(self, **dependencies: Any) -> ProviderResult[Callable]:
         instance = dependencies.pop("__instance__")
         return _ProviderResult(
-            partial(getattr(instance, self.interface.__name__), **dependencies),  # ty: ignore[unresolved-attribute]
+            partial(getattr(instance, self.interface.__name__), **dependencies),  # ty: ignore[missing-attribute]
             awaitable=False,
         )
