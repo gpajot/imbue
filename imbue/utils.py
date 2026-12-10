@@ -17,9 +17,13 @@ class Annotation:
     annotation: Any
     # The original annotation as supplied to the function.
     orig: Any
-    mandatory: bool
+    default: Any = inspect.Parameter.empty
     # Any metadata supplied using Annotated[T, metadata].
     metadata: tuple[Any, ...] | None = None
+
+    @property
+    def mandatory(self) -> bool:
+        return self.default is inspect.Parameter.empty
 
 
 def get_annotations(
@@ -39,7 +43,7 @@ def get_annotations(
         p.name: Annotation(
             hints[p.name] if p.name in hints else p.annotation,
             orig=p.annotation,
-            mandatory=p.default is p.empty,
+            default=p.default,
             metadata=p.annotation.__metadata__
             if p.annotation is not p.empty and get_origin(p.annotation) is Annotated
             else None,
@@ -57,7 +61,6 @@ def get_annotations(
         annotations["return"] = Annotation(
             hints["return"] if "return" in hints else signature.return_annotation,
             orig=signature.return_annotation,
-            mandatory=False,
         )
     return annotations
 
