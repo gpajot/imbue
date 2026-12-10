@@ -1,15 +1,17 @@
 import inspect
-from typing import get_type_hints
+from typing import Annotated, get_type_hints
 
 import pytest
 
 from imbue.exceptions import DependencyError
 from imbue.utils import Annotation, extend, get_annotations, partial
 
+EXTRA = object()
+
 
 @pytest.fixture
 def func():
-    def f(a: int, b: str) -> str:
+    def f(a: int, b: Annotated[str, EXTRA]) -> str:
         return f"{a}-{b}"
 
     return f
@@ -74,34 +76,34 @@ async def test_partial_async_call(async_func):
 
 def test_get_annotations(func):
     assert get_annotations(func) == {
-        "a": Annotation(int, True),
-        "b": Annotation(str, True),
-        "return": Annotation(str, False),
+        "a": Annotation(int, int, True),
+        "b": Annotation(str, Annotated[str, EXTRA], True, (EXTRA,)),
+        "return": Annotation(str, str, False),
     }
 
 
 def test_get_annotations_without_return(func):
     assert get_annotations(func, with_return=False) == {
-        "a": Annotation(int, True),
-        "b": Annotation(str, True),
+        "a": Annotation(int, int, True),
+        "b": Annotation(str, Annotated[str, EXTRA], True, (EXTRA,)),
     }
 
 
 def test_get_annotations_variadic(variadic_func):
-    assert get_annotations(variadic_func) == {"return": Annotation(str, False)}
+    assert get_annotations(variadic_func) == {"return": Annotation(str, str, False)}
 
 
 def test_get_annotations_class_method():
     assert get_annotations(A.f) == {
-        "self": Annotation(A, True),
-        "a": Annotation(int, True),
-        "b": Annotation(str, True),
-        "return": Annotation(str, False),
+        "self": Annotation(A, "A", True),
+        "a": Annotation(int, int, True),
+        "b": Annotation(str, str, True),
+        "return": Annotation(str, str, False),
     }
     assert get_annotations(A.f, with_instance=False) == {
-        "a": Annotation(int, True),
-        "b": Annotation(str, True),
-        "return": Annotation(str, False),
+        "a": Annotation(int, int, True),
+        "b": Annotation(str, str, True),
+        "return": Annotation(str, str, False),
     }
 
 
@@ -125,7 +127,7 @@ def test_extend_remove_parameters():
 
 def test_extend_add_parameters(func):
     @extend(func)
-    def wrapped(_c: str, _d: str, *args, **kwargs):
+    def wrapped(_c: str, _d: Annotated[str, EXTRA], *args, **kwargs):
         return f"{func(*args, **kwargs)}-{_c}-{_d}"
 
     assert wrapped("3", "4", 1, "2") == "1-2-3-4"
@@ -135,6 +137,13 @@ def test_extend_add_parameters(func):
         "a": int,
         "b": str,
         "return": str,
+    }
+    assert get_annotations(wrapped) == {
+        "_c": Annotation(str, str, True),
+        "_d": Annotation(str, Annotated[str, EXTRA], True, (EXTRA,)),
+        "a": Annotation(int, int, True),
+        "b": Annotation(str, Annotated[str, EXTRA], True, (EXTRA,)),
+        "return": Annotation(str, str, False),
     }
     assert list(inspect.signature(wrapped).parameters) == ["_c", "_d", "a", "b"]
 
