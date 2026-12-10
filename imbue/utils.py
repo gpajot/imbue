@@ -3,17 +3,23 @@ import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import (
+    Annotated,
     Any,
+    get_origin,
     get_type_hints,
 )
 
 from imbue.exceptions import DependencyError
 
 
-@dataclass
+@dataclass(frozen=True)
 class Annotation:
     annotation: Any
+    # The original annotation as supplied to the function.
+    orig: Any
     mandatory: bool
+    # Any metadata supplied using Annotated[T, metadata].
+    metadata: tuple[Any, ...] | None = None
 
 
 def get_annotations(
@@ -29,9 +35,14 @@ def get_annotations(
     annotations = {
         # Use annotations or default to signature annotation.
         # We still have to use the annotations since they are resolved if needed ("Cls" -> Cls).
+        # Also, Annotated and the like are stripped and the underlying type is returned.
         p.name: Annotation(
             hints[p.name] if p.name in hints else p.annotation,
+            orig=p.annotation,
             mandatory=p.default is p.empty,
+            metadata=p.annotation.__metadata__
+            if p.annotation is not p.empty and get_origin(p.annotation) is Annotated
+            else None,
         )
         for p in signature.parameters.values()
         if p.kind
@@ -45,6 +56,7 @@ def get_annotations(
     if with_return:
         annotations["return"] = Annotation(
             hints["return"] if "return" in hints else signature.return_annotation,
+            orig=signature.return_annotation,
             mandatory=False,
         )
     return annotations
@@ -68,7 +80,7 @@ def partial(func: Callable, **kwargs: Any) -> Callable:
 
     # Update the annotations and signature of the function to remove injected arguments.
     _wrapper.__annotations__ = {
-        k: v.annotation for k, v in get_annotations(func).items() if k not in kwargs
+        k: v.orig for k, v in get_annotations(func).items() if k not in kwargs
     }
     signature = inspect.signature(func)
     _wrapper.__signature__ = signature.replace(  # ty: ignore[invalid-assignment]
@@ -102,7 +114,7 @@ def extend(
                 raise DependencyError(
                     f"parameter {name} already declared in function {func!r}",
                 )
-            _wrapped.__annotations__[name] = ann.annotation
+            _wrapped.__annotations__[name] = ann.orig
         for name in remove_params:
             _wrapped.__annotations__.pop(name, None)
 
@@ -112,7 +124,7 @@ def extend(
                 inspect.Parameter(
                     n,
                     inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                    annotation=a.annotation,
+                    annotation=a.orig,
                 )
                 for n, a in wrapped_hints.items()
             ]
