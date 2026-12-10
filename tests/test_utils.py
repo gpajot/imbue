@@ -76,34 +76,34 @@ async def test_partial_async_call(async_func):
 
 def test_get_annotations(func):
     assert get_annotations(func) == {
-        "a": Annotation(int, int, True),
-        "b": Annotation(str, Annotated[str, EXTRA], True, (EXTRA,)),
-        "return": Annotation(str, str, False),
+        "a": Annotation(int, int),
+        "b": Annotation(str, Annotated[str, EXTRA], metadata=(EXTRA,)),
+        "return": Annotation(str, str),
     }
 
 
 def test_get_annotations_without_return(func):
     assert get_annotations(func, with_return=False) == {
-        "a": Annotation(int, int, True),
-        "b": Annotation(str, Annotated[str, EXTRA], True, (EXTRA,)),
+        "a": Annotation(int, int),
+        "b": Annotation(str, Annotated[str, EXTRA], metadata=(EXTRA,)),
     }
 
 
 def test_get_annotations_variadic(variadic_func):
-    assert get_annotations(variadic_func) == {"return": Annotation(str, str, False)}
+    assert get_annotations(variadic_func) == {"return": Annotation(str, str)}
 
 
 def test_get_annotations_class_method():
     assert get_annotations(A.f) == {
-        "self": Annotation(A, "A", True),
-        "a": Annotation(int, int, True),
-        "b": Annotation(str, str, True),
-        "return": Annotation(str, str, False),
+        "self": Annotation(A, "A"),
+        "a": Annotation(int, int),
+        "b": Annotation(str, str),
+        "return": Annotation(str, str),
     }
     assert get_annotations(A.f, with_instance=False) == {
-        "a": Annotation(int, int, True),
-        "b": Annotation(str, str, True),
-        "return": Annotation(str, str, False),
+        "a": Annotation(int, int),
+        "b": Annotation(str, str),
+        "return": Annotation(str, str),
     }
 
 
@@ -139,11 +139,11 @@ def test_extend_add_parameters(func):
         "return": str,
     }
     assert get_annotations(wrapped) == {
-        "_c": Annotation(str, str, True),
-        "_d": Annotation(str, Annotated[str, EXTRA], True, (EXTRA,)),
-        "a": Annotation(int, int, True),
-        "b": Annotation(str, Annotated[str, EXTRA], True, (EXTRA,)),
-        "return": Annotation(str, str, False),
+        "_c": Annotation(str, str),
+        "_d": Annotation(str, Annotated[str, EXTRA], metadata=(EXTRA,)),
+        "a": Annotation(int, int),
+        "b": Annotation(str, Annotated[str, EXTRA], metadata=(EXTRA,)),
+        "return": Annotation(str, str),
     }
     assert list(inspect.signature(wrapped).parameters) == ["_c", "_d", "a", "b"]
 
