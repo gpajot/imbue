@@ -9,7 +9,7 @@ class InternalContainer(ABC):
     """Internal abstract to define an interface to a container to other parts of the injection system."""
 
     @abstractmethod
-    def get_provider(self, interface: Interface) -> ContextualizedProvider:
+    def get_provider[T](self, interface: Interface[T]) -> ContextualizedProvider[T]:
         """Get a provider for an interface."""
 
     @abstractmethod

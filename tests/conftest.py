@@ -1,20 +1,17 @@
-from abc import ABC
+from abc import ABCMeta
 from collections.abc import AsyncGenerator, Generator
-from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass
 
+import msgspec
 import pytest
 
 from imbue.dependency import Interfaced
-from imbue.providers.function import (
-    FunctionProvider,
-    MethodProvider,
+from imbue.providers.delegated import (
+    AsyncContextManagerDelegatedProvider,
+    AsyncDelegatedProvider,
+    ContextManagerDelegatedProvider,
+    DelegatedProvider,
 )
-from imbue.providers.instance import (
-    DelegatedInstanceProvider,
-    InstanceProvider,
-    InterfacedInstanceProvider,
-)
+from imbue.providers.instance import InstanceProvider, InterfacedInstanceProvider
 
 # Dependencies.
 
@@ -22,39 +19,23 @@ from imbue.providers.instance import (
 class StandaloneDep: ...
 
 
-@dataclass
-class NestedDep:
+class NestedDep(msgspec.Struct):
     standalone: StandaloneDep
 
 
-class InterfaceDep(ABC): ...  # noqa:B024
+class InterfaceMeta(msgspec.StructMeta, ABCMeta): ...
 
 
-@dataclass
-class ImplementationDep(InterfaceDep):
+class InterfaceDep(metaclass=InterfaceMeta): ...
+
+
+class ImplementationDep(msgspec.Struct, InterfaceDep):
     standalone: StandaloneDep
 
 
-@dataclass
-class Tasks:
+class GenericDep[T](msgspec.Struct):
     standalone: StandaloneDep
-
-    def blocking_meth(self, arg: bool) -> tuple[StandaloneDep, bool]:
-        return self.standalone, arg
-
-    async def async_meth(self, arg: bool) -> tuple[StandaloneDep, bool]:
-        return self.standalone, arg
-
-
-def blocking_func(standalone: StandaloneDep, arg: bool) -> tuple[StandaloneDep, bool]:
-    return standalone, arg
-
-
-async def async_func(
-    standalone: StandaloneDep,
-    arg: bool,
-) -> tuple[StandaloneDep, bool]:
-    return standalone, arg
+    value: T | None = None
 
 
 # Providers.
@@ -62,12 +43,12 @@ async def async_func(
 
 @pytest.fixture
 def standalone_provider():
-    return InstanceProvider(StandaloneDep)
+    return InstanceProvider(interface=StandaloneDep)
 
 
 @pytest.fixture
 def nested_provider():
-    return InstanceProvider(NestedDep)
+    return InstanceProvider(interface=NestedDep)
 
 
 @pytest.fixture
@@ -83,7 +64,7 @@ def nested_generator_provider():
         finally:
             pass
 
-    return DelegatedInstanceProvider(contextmanager(func), True)
+    return ContextManagerDelegatedProvider(NestedDep, func)
 
 
 @pytest.fixture
@@ -94,7 +75,7 @@ def nested_async_generator_provider():
         finally:
             pass
 
-    return DelegatedInstanceProvider(asynccontextmanager(func), True)
+    return AsyncContextManagerDelegatedProvider(NestedDep, func)
 
 
 @pytest.fixture
@@ -102,7 +83,7 @@ def nested_function_provider():
     def func(standalone: StandaloneDep) -> NestedDep:
         return NestedDep(standalone)
 
-    return DelegatedInstanceProvider(func, False)
+    return DelegatedProvider(NestedDep, func)
 
 
 @pytest.fixture
@@ -110,29 +91,9 @@ def nested_async_function_provider():
     async def func(standalone: StandaloneDep) -> NestedDep:
         return NestedDep(standalone)
 
-    return DelegatedInstanceProvider(func, False)
+    return AsyncDelegatedProvider(NestedDep, func)
 
 
 @pytest.fixture
-def tasks_provider():
-    return InstanceProvider(Tasks)
-
-
-@pytest.fixture
-def async_meth_provider():
-    return MethodProvider(Tasks.async_meth, Tasks)
-
-
-@pytest.fixture
-def blocking_meth_provider():
-    return MethodProvider(Tasks.blocking_meth, Tasks)
-
-
-@pytest.fixture
-def async_func_provider():
-    return FunctionProvider(async_func)
-
-
-@pytest.fixture
-def blocking_func_provider():
-    return FunctionProvider(blocking_func)
+def generic_provider():
+    return InstanceProvider(interface=GenericDep[str])

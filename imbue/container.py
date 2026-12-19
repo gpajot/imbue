@@ -1,29 +1,32 @@
+from __future__ import annotations
+
 from collections import defaultdict
 from collections.abc import Iterator
-from dataclasses import dataclass
 from typing import cast
 
+import msgspec
+
 from imbue.abstract import InternalContainer
-from imbue.contexts.application import ApplicationContainer, SyncApplicationContainer
+from imbue.contexts.application import ApplicationContainer
 from imbue.contexts.base import (
     Context,
     ContextualizedDependency,
     ContextualizedProvider,
 )
 from imbue.dependency import Dependency, Interface, SubDependency
-from imbue.exceptions import DependencyResolutionError
+from imbue.exceptions import DependencyError, DependencyResolutionError
 from imbue.package import Package
+from imbue.providers.singleton import SingletonProvider
 
 
-@dataclass
-class DependencyChain:
+class DependencyChain(msgspec.Struct, frozen=True):
     """Dependency chain, representing the graph of dependencies.
     Its role is to check whether there are no cycles nor context issues.
     """
 
     chain: list[ContextualizedProvider]
 
-    def add(self, provider: ContextualizedProvider) -> "DependencyChain":
+    def add(self, provider: ContextualizedProvider) -> DependencyChain:
         """Create a new chain, adding the provider at the end."""
         chain = DependencyChain([*self.chain, provider])
         # Check for cycles.
@@ -76,11 +79,14 @@ class Container(InternalContainer):
 
         # Add all dependencies.
         for dep_or_pkg in dependencies_or_packages:
-            if isinstance(dep_or_pkg, (ContextualizedDependency, Package)):
-                providers_iterator = dep_or_pkg.get_providers()
-            else:
-                providers_iterator = ContextualizedProvider.from_dependency(dep_or_pkg)
-            for provider in providers_iterator:
+            match dep_or_pkg:
+                case Package():
+                    providers = dep_or_pkg.get_providers()
+                case ContextualizedDependency():
+                    providers = (dep_or_pkg.get_provider(),)
+                case _:
+                    providers = (ContextualizedProvider.from_dependency(dep_or_pkg),)
+            for provider in providers:
                 if provider.interface in self._providers:
                     raise DependencyResolutionError(
                         "multiple providers found for the same type: "
@@ -117,30 +123,26 @@ class Container(InternalContainer):
         # Set the context automatically based on dependencies if not set.
         # We want to set the lowest context possible.
         if provider.context is None:
-            provider.context = (
+            provider.set_inferred_context(
                 max(cast(Context, s.context) for s in sub_providers)
                 if sub_providers
                 else Context.APPLICATION
             )
+        assert provider.context
         chain.check()
         self._sub_dependencies[provider.interface] = dependencies
         if provider.eager:
             self._by_context_eager_providers[provider.context].append(provider)
 
-    def add(self, dependency: Dependency, context: Context = Context.TASK) -> None:
-        """Add another interface, used to eagerly add all task functions/methods as providers.
-        This allows to make all necessary checks at application start rather than during task processing.
-        """
-        for provider in ContextualizedProvider.from_dependency(
-            dependency=dependency,
-            context=context,
-        ):
-            if provider.interface in self._providers:
-                continue
-            self._providers[provider.interface] = provider
-            self._resolve(DependencyChain([provider]))
+    async def get_singleton[T](self, interface: Interface[T]) -> T:
+        provider = self.get_provider(interface)
+        if not isinstance(provider.provider, SingletonProvider):
+            raise DependencyError(
+                f"interface {interface} does not represent a singleton"
+            )
+        return provider.provider.value
 
-    def get_provider(self, interface: Interface) -> ContextualizedProvider:
+    def get_provider[T](self, interface: Interface[T]) -> ContextualizedProvider[T]:
         """Get the provider for an interface."""
         if interface not in self._providers:
             raise DependencyResolutionError(f"unknow interface {interface}")
@@ -157,7 +159,3 @@ class Container(InternalContainer):
     def application_context(self) -> ApplicationContainer:
         """Spawns the first contextualized container on the application level."""
         return ApplicationContainer(self, {})
-
-    def sync_application_context(self) -> SyncApplicationContainer:
-        """Spawns the first contextualized container on the application level."""
-        return SyncApplicationContainer(self, {})

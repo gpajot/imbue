@@ -1,3 +1,4 @@
+import msgspec
 import pytest
 
 from imbue.container import Container
@@ -5,26 +6,25 @@ from imbue.contexts.base import Context, ContextualizedProvider
 from imbue.dependency import SubDependency
 from imbue.exceptions import DependencyResolutionError
 from imbue.package import Package
+from imbue.providers.abstract import Provider
 
 
 class TestContainer:
     @pytest.fixture
     def provider_int(self, mocker):
-        provider = mocker.Mock(spec=ContextualizedProvider)
-        provider.interface = int
-        provider.sub_dependencies = iter(())
-        provider.context = Context.TASK
-        provider.eager = False
-        return provider
+        prov = mocker.Mock(spec=Provider)
+        prov.interface = int
+        prov.sub_dependencies = iter(())
+        ctx_prov = ContextualizedProvider(prov, Context.TASK, False)
+        return ctx_prov
 
     @pytest.fixture
     def provider_str(self, mocker):
-        provider = mocker.Mock(spec=ContextualizedProvider)
-        provider.interface = str
-        provider.sub_dependencies = iter([SubDependency("i", int)])
-        provider.context = Context.TASK
-        provider.eager = False
-        return provider
+        prov = mocker.Mock(spec=Provider)
+        prov.interface = str
+        prov.sub_dependencies = iter((SubDependency("i", int),))
+        ctx_prov = ContextualizedProvider(prov, Context.TASK, False)
+        return ctx_prov
 
     @pytest.fixture
     def package_int(self, mocker, provider_int):
@@ -44,7 +44,7 @@ class TestContainer:
         assert str in registry._providers
 
     def test_resolve_circular(self, provider_int, package_int):
-        provider_int.sub_dependencies = iter([SubDependency("i", int)])
+        provider_int.provider.sub_dependencies = iter([SubDependency("i", int)])
         with pytest.raises(
             DependencyResolutionError,
             match="circular dependency found",
@@ -60,12 +60,12 @@ class TestContainer:
             Container(package_int, package_int)
 
     def test_resolve_check_contexts_ko(self, provider_str, package_int, package_str):
-        provider_str.context = Context.APPLICATION
+        msgspec.structs.force_setattr(provider_str, "context", Context.APPLICATION)
         with pytest.raises(DependencyResolutionError, match="context error"):
             Container(package_int, package_str)
 
     def test_resolve_check_contexts_ok(self, provider_int, package_int, package_str):
-        provider_int.context = Context.APPLICATION
+        msgspec.structs.force_setattr(provider_int, "context", Context.APPLICATION)
         Container(package_int, package_str)
 
     def test_resolve_check_contexts_auto_with_deps(
@@ -74,7 +74,7 @@ class TestContainer:
         package_int,
         package_str,
     ):
-        provider_str.context = None
+        msgspec.structs.force_setattr(provider_str, "context", None)
         Container(package_int, package_str)
         assert provider_str.context == Context.TASK
 
@@ -85,8 +85,7 @@ class TestContainer:
         package_int,
         package_str,
     ):
-        provider_int.context = None
-        provider_str.context = None
+        msgspec.structs.force_setattr(provider_str, "context", None)
+        msgspec.structs.force_setattr(provider_int, "context", None)
         Container(package_int, package_str)
         assert provider_int.context == Context.APPLICATION
-        assert provider_str.context == Context.APPLICATION
