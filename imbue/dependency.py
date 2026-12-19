@@ -1,12 +1,10 @@
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Generic, TypeVar
+import msgspec
+from typing_extensions import TypeForm
 
-Interface = type | Callable
+type Interface[T] = TypeForm[T]
 
 
-@dataclass
-class SubDependency:
+class SubDependency(msgspec.Struct, frozen=True):
     """Internally specify sub dependencies."""
 
     # The name of the dependency argument.
@@ -22,11 +20,7 @@ class SubDependency:
     mandatory: bool = True
 
 
-T = TypeVar("T", bound=Interface)
-
-
-@dataclass
-class Interfaced(Generic[T]):
+class Interfaced[T](msgspec.Struct, frozen=True):
     """Allows defining dependencies around interfaces.
 
     The exposed type will be the interface.
@@ -35,9 +29,14 @@ class Interfaced(Generic[T]):
     """
 
     # The external interface of the dependency.
-    interface: T
+    interface: Interface[T]
     # The internal implementation of the interface.
-    implementation: T
+    implementation: type[T]
 
 
-Dependency = Interface | Interfaced
+class Singleton[T](msgspec.Struct, frozen=True):
+    value: T
+    interface: Interface[T] | None = None
+
+
+type Dependency[T] = Interface[T] | Interfaced[T] | Singleton[T]

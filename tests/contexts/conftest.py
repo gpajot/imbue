@@ -1,7 +1,7 @@
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from dataclasses import dataclass, field
-from unittest.mock import AsyncMock, Mock
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from unittest.mock import AsyncMock
 
+import msgspec
 import pytest
 
 from imbue.container import Container
@@ -18,9 +18,8 @@ class InnerAppDep: ...
 class InnerThreadDep: ...
 
 
-@dataclass
-class CMApplicationDep:
-    close: Callable[..., Awaitable] = field(default_factory=AsyncMock)
+class CMApplicationDep(msgspec.Struct):
+    close: Callable[..., Awaitable] = msgspec.field(default_factory=AsyncMock)
 
     async def __aenter__(self):
         return self
@@ -38,32 +37,12 @@ class CMTaskDep(CMApplicationDep): ...
 class CMFactoryDep(CMApplicationDep): ...
 
 
-@dataclass
-class CMSyncApplicationDep:
-    close: Callable = field(default_factory=Mock)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        self.close()
-
-
-class CMSyncThreadDep(CMSyncApplicationDep): ...
-
-
-class CMSyncTaskDep(CMSyncApplicationDep): ...
-
-
-class CMSyncFactoryDep(CMSyncApplicationDep): ...
-
-
 @pytest.fixture(scope="session")
 def cm_application_package():
     class AppPackage(Package):
-        @application_context(eager=True)
-        def sync_dep(self, _: InnerAppDep) -> Iterator[CMSyncApplicationDep]:
-            with CMSyncApplicationDep() as dep:
+        @application_context
+        async def dep(self, _: InnerAppDep) -> AsyncGenerator[CMApplicationDep]:
+            async with CMApplicationDep() as dep:
                 yield dep
 
         @application_context
@@ -77,13 +56,8 @@ def cm_application_package():
 def cm_thread_package():
     class ThreadPackage(Package):
         @thread_context
-        async def dep(self, _: InnerThreadDep) -> AsyncIterator[CMThreadDep]:
+        async def dep(self, _: InnerThreadDep) -> AsyncGenerator[CMThreadDep]:
             async with CMThreadDep() as dep:
-                yield dep
-
-        @thread_context
-        def sync_dep(self, _: InnerThreadDep) -> Iterator[CMSyncThreadDep]:
-            with CMSyncThreadDep() as dep:
                 yield dep
 
         @thread_context
@@ -97,13 +71,8 @@ def cm_thread_package():
 def cm_task_package():
     class TaskPackage(Package):
         @task_context
-        async def dep(self) -> AsyncIterator[CMTaskDep]:
+        async def dep(self) -> AsyncGenerator[CMTaskDep]:
             async with CMTaskDep() as dep:
-                yield dep
-
-        @task_context
-        def sync_dep(self) -> Iterator[CMSyncTaskDep]:
-            with CMSyncTaskDep() as dep:
                 yield dep
 
     return TaskPackage()
@@ -113,13 +82,8 @@ def cm_task_package():
 def cm_factory_package():
     class FactoryPackage(Package):
         @factory_context
-        async def dep(self) -> AsyncIterator[CMFactoryDep]:
+        async def dep(self) -> AsyncGenerator[CMFactoryDep]:
             async with CMFactoryDep() as dep:
-                yield dep
-
-        @factory_context
-        def sync_dep(self) -> Iterator[CMSyncFactoryDep]:
-            with CMSyncFactoryDep() as dep:
                 yield dep
 
     return FactoryPackage()

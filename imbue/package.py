@@ -22,9 +22,9 @@ class Package:
     def get_providers(self) -> Iterator[ContextualizedProvider]:
         for dependency in self.EXTRA_DEPENDENCIES:
             if isinstance(dependency, ContextualizedDependency):
-                yield from dependency.get_providers()
+                yield dependency.get_provider()
             else:
-                yield from ContextualizedProvider.from_dependency(dependency)
+                yield ContextualizedProvider.from_dependency(dependency)
         for _, member in inspect.getmembers(self):
             if not isinstance(member, DelegatedProviderWrapper):
                 continue

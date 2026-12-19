@@ -1,61 +1,38 @@
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Iterator
-from contextlib import AbstractAsyncContextManager, AbstractContextManager
-from dataclasses import dataclass
-from typing import (
-    Any,
-    Final,
-    Generic,
-    Literal,
-    TypeAlias,
-    TypeVar,
+from collections.abc import Callable, Iterator
+from contextlib import (
+    AsyncExitStack,
 )
+from typing import Any
 
-from imbue.dependency import SubDependency
-
-T = TypeVar("T")
-V = TypeVar("V")
-A = TypeVar("A", bound=bool)
-
-CMProvided: TypeAlias = AbstractContextManager[V] | AbstractAsyncContextManager[V]
-AwaitableProvided: TypeAlias = Awaitable[V]
-Provided: TypeAlias = V | CMProvided[V] | AwaitableProvided[V]
-
-P = TypeVar("P", bound=Provided, covariant=True)
+from imbue.dependency import Interface, SubDependency
+from imbue.utils import get_param_annotations, unwrap_alias, unwrap_generic
 
 
-@dataclass(frozen=True)
-class _ProviderResult(Generic[P, A]):
-    provided: P
-    awaitable: Final[A]
-
-
-ProviderResult: TypeAlias = _ProviderResult[V, Literal[False]]
-CMProviderResult: TypeAlias = _ProviderResult[CMProvided[V], Literal[False]]
-AwaitableProviderResult: TypeAlias = _ProviderResult[
-    AwaitableProvided[V], Literal[True]
-]
-AnyProviderResult: TypeAlias = (
-    ProviderResult[V] | CMProviderResult[V] | AwaitableProviderResult[V]
-)
-
-
-class Provider(Generic[T, V], ABC):
+class Provider[T](ABC):
     """The foundation of dependency injection.
     The role of the provider is to expose sub dependencies and provide the dependencies given sub dependencies.
     """
 
-    def __init__(self, interface: T):
-        self.interface: T = interface
+    def __init__(
+        self,
+        *,
+        interface: Interface[T],
+        cls: type[T] | None = None,
+        func: Callable | None = None,
+    ):
+        self.interface = interface
+        self._cls: type[T] = cls or unwrap_generic(unwrap_alias(interface))
+        self._func = func or self._cls
 
     @property
-    @abstractmethod
     def sub_dependencies(self) -> Iterator[SubDependency]:
         """Get the dependencies from the interface."""
+        yield from get_param_annotations(self._func)
 
     @abstractmethod
-    def get(self, **dependencies: Any) -> AnyProviderResult[V]:
+    async def get(self, stack: AsyncExitStack, **dependencies: Any) -> T:
         """Provide the dependency for the interface."""
 
     def __repr__(self) -> str:
-        return f"{type(self)}(interface={self.interface})"
+        return f"{type(self)}(interface={self.interface}, cls={self._cls})"

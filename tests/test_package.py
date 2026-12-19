@@ -9,7 +9,7 @@ from imbue.contexts.base import (
 )
 from imbue.contexts.thread import thread_context
 from imbue.package import Package
-from tests.conftest import StandaloneDep, async_func
+from tests.conftest import NestedDep, StandaloneDep
 
 
 class TestPackage:
@@ -17,7 +17,7 @@ class TestPackage:
     def package(self):
         class TheTestPackage(Package):
             EXTRA_DEPENDENCIES: ClassVar = (
-                ContextualizedDependency(async_func, Context.THREAD),
+                ContextualizedDependency(NestedDep, Context.THREAD),
             )
 
             @thread_context

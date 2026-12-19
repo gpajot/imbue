@@ -1,27 +1,18 @@
 from __future__ import annotations
 
-import inspect
-from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import (
-    AbstractAsyncContextManager,
-    AbstractContextManager,
-    asynccontextmanager,
-    contextmanager,
-)
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Iterator
+from contextlib import AsyncExitStack
 from enum import IntEnum
-from typing import (
-    Any,
-    Generic,
-    TypeVar,
-    cast,
-)
+from functools import partial
+from typing import Any
 
-from imbue.dependency import Dependency, SubDependency
-from imbue.providers.abstract import AnyProviderResult, Provided, Provider
-from imbue.providers.common import get_providers
-from imbue.providers.instance import DelegatedInstanceProvider
-from imbue.utils import partial
+import msgspec
+
+from imbue.dependency import Dependency, Interface, SubDependency
+from imbue.exceptions import DependencyError
+from imbue.providers.abstract import Provider
+from imbue.providers.common import get_provider
+from imbue.providers.delegated import get_delegated_provider
 
 
 class Context(IntEnum):
@@ -33,101 +24,80 @@ class Context(IntEnum):
     FACTORY = 40  # Never reused.
 
 
-T = TypeVar("T")
-V = TypeVar("V")
-
-
-@dataclass
-class ContextualizedDependency:
-    dependency: Dependency
+class ContextualizedDependency[T](msgspec.Struct, frozen=True):
+    dependency: Dependency[T]
     context: Context | None = None
     eager: bool = False
 
-    def get_providers(self) -> Iterator[ContextualizedProvider]:
-        yield from ContextualizedProvider.from_dependency(
+    def get_provider(self) -> ContextualizedProvider[T]:
+        return ContextualizedProvider.from_dependency(
             self.dependency,
             self.context,
             self.eager,
         )
 
 
-@dataclass
-class ContextualizedProvider(Generic[T, V]):
+class ContextualizedProvider[T](msgspec.Struct, frozen=True):
     """Wrap a provider to handle context and lifetime."""
 
-    provider: Provider[T, V]
+    provider: Provider[T]
     context: Context | None
     eager: bool
 
     @classmethod
     def from_dependency(
         cls,
-        dependency: Dependency,
+        dependency: Dependency[T],
         context: Context | None = None,
         eager: bool = False,
-    ) -> Iterator[ContextualizedProvider]:
+    ) -> ContextualizedProvider[T]:
         """In some cases, an interface yields multiple providers.
         Ex: a method yields a provider for a class and one for the method.
         """
-        for provider in get_providers(dependency):
-            yield cls(
-                provider=provider,
-                context=context,
-                eager=eager,
-            )
+        return cls(
+            provider=get_provider(dependency),
+            context=context,
+            eager=eager,
+        )
 
     @property
-    def interface(self) -> T:
+    def interface(self) -> Interface[T]:
         return self.provider.interface
 
     @property
     def sub_dependencies(self) -> Iterator[SubDependency]:
         yield from self.provider.sub_dependencies
 
-    def get(self, **dependencies: Any) -> AnyProviderResult[Provided[V]]:
-        return self.provider.get(**dependencies)
+    async def get(self, stack: AsyncExitStack, **dependencies: Any) -> T:
+        return await self.provider.get(stack, **dependencies)
+
+    def set_inferred_context(self, context: Context) -> None:
+        if self.context is not None:
+            raise DependencyError(f"context is already set on {self.provider!r}")
+        msgspec.structs.force_setattr(self, "context", context)
 
 
-@dataclass
-class DelegatedProviderWrapper(Generic[V]):
+class DelegatedProviderWrapper[T](msgspec.Struct, frozen=True):
     """Wrapper for delegated provider methods.
     Its purpose is to wait until we have an instance to pass to the method.
     """
 
-    func: Callable[..., V | Iterator[V] | AsyncIterator[V]]
+    func: Callable[..., T | Awaitable[T] | Generator[T] | AsyncGenerator[T]]
     context: Context | None
     eager: bool
 
     def to_contextualized_provider(
         self,
         instance: Any,
-    ) -> ContextualizedProvider[type[V], V]:
+    ) -> ContextualizedProvider[T]:
         """Get the provider from this wrapper."""
-        func, is_context_manager = self._get_func()
         return ContextualizedProvider(
-            provider=DelegatedInstanceProvider(
-                provider_func=partial(func, self=instance),
-                is_context_manager=is_context_manager,
+            provider=get_delegated_provider(
+                partial(self.func, self=instance),
             ),
             context=self.context,
             eager=self.eager,
         )
-
-    def _get_func(
-        self,
-    ) -> tuple[
-        Callable[
-            ...,
-            V | AbstractContextManager[V] | AbstractAsyncContextManager[V],
-        ],
-        bool,
-    ]:
-        """Support for context managers."""
-        if inspect.isasyncgenfunction(self.func):
-            return asynccontextmanager(self.func), True
-        if inspect.isgeneratorfunction(self.func):
-            return contextmanager(self.func), True
-        return cast(Callable[..., V], self.func), False
 
 
 def make_context_decorator(context: Context | None):
