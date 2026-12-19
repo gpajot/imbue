@@ -134,7 +134,7 @@ class Container(InternalContainer):
         if provider.eager:
             self._by_context_eager_providers[provider.context].append(provider)
 
-    async def get_singleton[T](self, interface: Interface[T]) -> T:
+    def get_singleton[T](self, interface: Interface[T]) -> T:
         provider = self.get_provider(interface)
         if not isinstance(provider.provider, SingletonProvider):
             raise DependencyError(
